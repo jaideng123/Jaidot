@@ -403,6 +403,24 @@ Ref<PackedScene> ResourceLoaderText::_parse_node_tag(VariantParser::ResourcePars
 				error = OK;
 				return packed_scene;
 			}
+		} else if (next_tag.name == "exposed") {
+			if (!next_tag.fields.has("path")) {
+				error = ERR_FILE_CORRUPT;
+				error_text = "Missing 'path' field from exposed tag";
+				ERR_FAIL_V_MSG(Ref<PackedScene>(), _get_error_string());
+			}
+
+			NodePath path = next_tag.fields["path"];
+
+			packed_scene->get_state()->add_exposed_node(path.simplified());
+
+			error = VariantParser::parse_tag(&stream, lines, error_text, next_tag, &parser);
+
+			if (error) {
+				ERR_FAIL_COND_V_MSG(error != ERR_FILE_EOF, Ref<PackedScene>(), _get_error_string());
+				error = OK;
+				return packed_scene;
+			}
 		} else {
 			error = ERR_FILE_CORRUPT;
 			error_text = vformat("Unknown tag '%s' in file", next_tag.name);
@@ -2092,6 +2110,14 @@ Error ResourceFormatSaverTextInstance::save(const String &p_path, const Ref<Reso
 				f->store_line("");
 			}
 			f->store_line("[editable path=\"" + editable_instances[i].operator String().c_escape() + "\"]");
+		}
+
+		Vector<NodePath> exposed_nodes = state->get_exposed_nodes();
+		for (int i = 0; i < exposed_nodes.size(); i++) {
+			if (i == 0) {
+				f->store_line("");
+			}
+			f->store_line("[exposed path=\"" + exposed_nodes[i].operator String().c_escape() + "\"]");
 		}
 	}
 
