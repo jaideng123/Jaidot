@@ -15,6 +15,11 @@ USE_SSAO_LOW = false
 USE_SSAO_MED = false
 USE_SSAO_HIGH = false
 USE_SSAO_MEGA = false
+// JAIDOT MODIFICATION
+// When defined, the source color buffer holds linear light instead of sRGB-encoded values.
+// Exposure is applied here (once) before tonemapping, and the sRGB encoding is done at the end.
+LINEAR_ACCUMULATION = false
+// End JAIDOT MODIFICATION
 
 #[vertex]
 layout(location = 0) in vec2 vertex_attrib;
@@ -157,7 +162,15 @@ void main() {
 	color.rgb = color.rgb + glow.rgb - (color.rgb * glow.rgb / srgb_white);
 #endif // USE_GLOW
 
+// JAIDOT MODIFICATION
+#ifdef LINEAR_ACCUMULATION
+	// Source is already linear light; apply exposure here so that it is applied exactly once,
+	// after all light passes have been accumulated additively.
+	color.rgb *= exposure;
+#else
 	color.rgb = srgb_to_linear(color.rgb);
+#endif
+// End JAIDOT MODIFICATION
 
 #if defined(USE_SOME_SSAO)
 	// Putting SSAO after the conversion to linear color, though it might be better before the glow.

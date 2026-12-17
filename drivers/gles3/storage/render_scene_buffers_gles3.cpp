@@ -193,7 +193,18 @@ void RenderSceneBuffersGLES3::_check_render_buffers() {
 
 	ERR_FAIL_COND(view_count == 0);
 
-	bool use_internal_buffer = scaling_3d_mode != RSE::VIEWPORT_SCALING_3D_MODE_OFF || apply_environment_effects_in_post || apply_canvas_bg_exposure;
+	// JAIDOT MODIFICATION
+	if (linear_light_accumulation && color_internal_format != GL_RGBA16F) {
+		// Force a half-float color format so that linear light can accumulate above 1.0 without being clamped.
+		// The final sRGB encoding happens once in post-processing.
+		color_internal_format = GL_RGBA16F;
+		color_format = GL_RGBA;
+		color_type = GL_HALF_FLOAT;
+		color_format_size = 8;
+	}
+
+	bool use_internal_buffer = scaling_3d_mode != RSE::VIEWPORT_SCALING_3D_MODE_OFF || apply_environment_effects_in_post || apply_canvas_bg_exposure || linear_light_accumulation;
+	// End JAIDOT MODIFICATION
 	GLenum depth_format = GL_DEPTH24_STENCIL8;
 	uint32_t depth_format_size = 4;
 	bool use_multiview = view_count > 1;
@@ -590,6 +601,12 @@ void RenderSceneBuffersGLES3::set_apply_environment_effects_in_post(bool p_apply
 void RenderSceneBuffersGLES3::set_apply_canvas_bg_exposure(bool p_apply_canvas_bg_exposure) {
 	apply_canvas_bg_exposure = p_apply_canvas_bg_exposure;
 }
+
+// JAIDOT MODIFICATION
+void RenderSceneBuffersGLES3::set_linear_light_accumulation(bool p_linear_light_accumulation) {
+	linear_light_accumulation = p_linear_light_accumulation;
+}
+// End JAIDOT MODIFICATION
 
 void RenderSceneBuffersGLES3::check_glow_buffers() {
 	if (glow.levels[0].color != 0) {

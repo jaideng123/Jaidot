@@ -3210,6 +3210,12 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<!-- JAIDOT MODIFICATION -->
+		<member name="rendering/lights_and_shadows/linear_light_accumulation" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], accumulates lights in linear space and applies exposure, tonemapping, and sRGB encoding once in post-processing, matching Forward+ and Mobile behavior. Fixes lights appearing brighter when shadows are enabled (where each additive light pass would otherwise be encoded independently).
+			[b]Note:[/b] Only affects the Compatibility rendering method.
+		</member>
+		<!-- End JAIDOT MODIFICATION -->
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
 			[b]Note:[/b] Multi-bounce occlusion is only supported in the Forward+ rendering method.

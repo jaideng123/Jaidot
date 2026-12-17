@@ -8,6 +8,9 @@ mode_copy_section_3d = #define USE_COPY_SECTION \n#define MODE_SIMPLE_COPY \n#de
 mode_copy_section_2d_array = #define USE_COPY_SECTION \n#define MODE_SIMPLE_COPY \n#define USE_TEXTURE_2D_ARRAY
 mode_lens_distortion = #define USE_COPY_SECTION \n#define MODE_SIMPLE_COPY \n#define USE_TEXTURE_2D_ARRAY \n#define APPLY_LENS_DISTORTION
 mode_screen = #define MODE_SIMPLE_COPY \n#define MODE_MULTIPLY
+// JAIDOT MODIFICATION
+mode_screen_linear = #define MODE_SIMPLE_COPY \n#define MODE_MULTIPLY \n#define DECODE_SOURCE_SRGB
+// End JAIDOT MODIFICATION
 mode_gaussian_blur = #define MODE_GAUSSIAN_BLUR
 mode_mipmap = #define MODE_MIPMAP
 mode_simple_color = #define MODE_SIMPLE_COLOR \n#define USE_COPY_SECTION
@@ -169,6 +172,14 @@ void main() {
 		// but we should output in sRGB!
 		color.rgb = linear_to_srgb(color.rgb);
 #endif
+
+// JAIDOT MODIFICATION
+#ifdef DECODE_SOURCE_SRGB
+		// The source contains sRGB-encoded display values; convert them to linear light
+		// so they can be combined with linear light in the same buffer.
+		color.rgb = srgb_to_linear(color.rgb);
+#endif
+// End JAIDOT MODIFICATION
 
 #ifdef APPLY_LINEAR_EXPOSURE_TO_SRGB
 		color.rgb = srgb_to_linear(color.rgb);

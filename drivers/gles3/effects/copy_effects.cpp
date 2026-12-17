@@ -192,6 +192,19 @@ void CopyEffects::copy_screen(float p_multiply) {
 	draw_screen_triangle();
 }
 
+// JAIDOT MODIFICATION
+void CopyEffects::copy_screen_linear(float p_multiply) {
+	bool success = copy.shader.version_bind_shader(copy.shader_version, CopyShaderGLES3::MODE_SCREEN_LINEAR);
+	if (!success) {
+		return;
+	}
+
+	copy.shader.version_set_uniform(CopyShaderGLES3::MULTIPLY, p_multiply, copy.shader_version, CopyShaderGLES3::MODE_SCREEN_LINEAR);
+
+	draw_screen_triangle();
+}
+// End JAIDOT MODIFICATION
+
 void CopyEffects::copy_with_exposure(float p_exposure, float p_multiply) {
 	bool success = copy.shader.version_bind_shader(copy.shader_version, CopyShaderGLES3::MODE_APPLY_LINEAR_EXPOSURE_TO_SRGB);
 	if (!success) {

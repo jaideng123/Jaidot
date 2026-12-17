@@ -9,6 +9,11 @@ mode_cubemap = #define USE_CUBEMAP_PASS
 USE_MULTIVIEW = false
 USE_INVERTED_Y = true
 APPLY_TONEMAPPING = true
+// JAIDOT MODIFICATION
+// When defined, write linear light to the framebuffer (exposure, tonemapping and sRGB encoding
+// are applied once in post-processing instead).
+LINEAR_ACCUMULATION = false
+// End JAIDOT MODIFICATION
 USE_QUARTER_RES_PASS = false
 USE_HALF_RES_PASS = false
 
@@ -272,11 +277,15 @@ void main() {
 
 #endif // DISABLE_FOG
 
+// JAIDOT MODIFICATION
+#ifndef LINEAR_ACCUMULATION
 	color *= exposure;
 #ifdef APPLY_TONEMAPPING
 	color = apply_tonemapping(color);
 #endif
 	color = linear_to_srgb(color);
+#endif
+// End JAIDOT MODIFICATION
 
 	frag_color.rgb = color * luminance_multiplier;
 	frag_color.a = alpha;

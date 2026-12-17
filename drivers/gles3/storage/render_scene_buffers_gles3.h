@@ -52,6 +52,9 @@ public:
 	bool emulate_multiview = false;
 	bool apply_environment_effects_in_post = false;
 	bool apply_canvas_bg_exposure = false;
+	// JAIDOT MODIFICATION
+	bool linear_light_accumulation = false;
+	// End JAIDOT MODIFICATION
 
 	RID render_target;
 
@@ -110,6 +113,9 @@ public:
 	virtual void set_use_debanding(bool p_use_debanding) override {}
 	void set_apply_environment_effects_in_post(bool p_apply_environment_effects_in_post);
 	void set_apply_canvas_bg_exposure(bool p_apply_canvas_bg_exposure);
+	// JAIDOT MODIFICATION
+	void set_linear_light_accumulation(bool p_linear_light_accumulation);
+	// End JAIDOT MODIFICATION
 
 	void free_render_buffer_data();
 

@@ -34,6 +34,11 @@ LIGHT_USE_PSSM_BLEND = false
 BASE_PASS = true
 USE_ADDITIVE_LIGHTING = false
 APPLY_TONEMAPPING = true
+// JAIDOT MODIFICATION
+// When defined, the framebuffer holds linear light (no exposure, tonemapping, or sRGB encoding
+// is applied in-shader). Lights accumulate linearly and the encoding is done once in post-processing.
+LINEAR_ACCUMULATION = false
+// End JAIDOT MODIFICATION
 // We can only use one type of light per additive pass. This means that if USE_ADDITIVE_LIGHTING is defined, and
 // these are false, we are doing a directional light pass.
 ADDITIVE_OMNI = false
@@ -65,6 +70,12 @@ USE_LIGHTMAP_SPECULAR = false
 #endif
 
 #include "stdlib_inc.glsl"
+
+// JAIDOT MODIFICATION
+vec4 _screen_texture_to_srgb(vec4 p_color) {
+	return p_color;
+}
+// End JAIDOT MODIFICATION
 
 #if !defined(MODE_RENDER_DEPTH) || defined(TANGENT_USED) || defined(NORMAL_MAP_USED) || defined(BENT_NORMAL_MAP_USED) || defined(LIGHT_ANISOTROPY_USED) || defined(LIGHT_CLEARCOAT_USED)
 #ifndef NORMAL_USED
@@ -1038,6 +1049,16 @@ void main() {
 #include "tonemap_inc.glsl"
 #endif
 #include "stdlib_inc.glsl"
+
+// JAIDOT MODIFICATION
+vec4 _screen_texture_to_srgb(vec4 p_color) {
+#if defined(LINEAR_ACCUMULATION) && !defined(MODE_RENDER_DEPTH)
+	return vec4(linear_to_srgb(max(p_color.rgb, vec3(0.0))), p_color.a);
+#else
+	return p_color;
+#endif
+}
+// End JAIDOT MODIFICATION
 
 /* texture unit usage, N is max_texture_unit-N
 
@@ -2998,11 +3019,15 @@ void main() {
 #endif // !FOG_DISABLED
 
 	// Tonemap before writing as we are writing to an sRGB framebuffer
+// JAIDOT MODIFICATION
+#ifndef LINEAR_ACCUMULATION
 	frag_color.rgb *= exposure;
 #ifdef APPLY_TONEMAPPING
 	frag_color.rgb = apply_tonemapping(frag_color.rgb);
 #endif
 	frag_color.rgb = linear_to_srgb(frag_color.rgb);
+#endif
+// End JAIDOT MODIFICATION
 
 #else // !BASE_PASS
 	frag_color = vec4(0.0, 0.0, 0.0, alpha);
@@ -3271,11 +3296,15 @@ void main() {
 #endif // !FOG_DISABLED
 
 	// Tonemap before writing as we are writing to an sRGB framebuffer
+// JAIDOT MODIFICATION
+#ifndef LINEAR_ACCUMULATION
 	additive_light_color *= exposure;
 #ifdef APPLY_TONEMAPPING
 	additive_light_color = apply_tonemapping(additive_light_color);
 #endif
 	additive_light_color = linear_to_srgb(additive_light_color);
+#endif
+// End JAIDOT MODIFICATION
 
 	frag_color.rgb += additive_light_color;
 #endif // USE_ADDITIVE_LIGHTING

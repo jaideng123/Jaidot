@@ -903,7 +903,7 @@ void RasterizerSceneGLES3::_setup_sky(const RenderDataGLES3 *p_render_data, cons
 	}
 }
 
-void RasterizerSceneGLES3::_draw_sky(RID p_env, const Projection &p_projection, const Transform3D &p_transform, float p_sky_energy_multiplier, float p_luminance_multiplier, bool p_use_multiview, bool p_flip_y, bool p_apply_environment_effects_in_post) {
+void RasterizerSceneGLES3::_draw_sky(RID p_env, const Projection &p_projection, const Transform3D &p_transform, float p_sky_energy_multiplier, float p_luminance_multiplier, bool p_use_multiview, bool p_flip_y, bool p_apply_environment_effects_in_post, bool p_linear_accumulation /* JAIDOT MODIFICATION */) {
 	ERR_FAIL_COND(p_env.is_null());
 
 	RSE::EnvironmentBG background = environment_get_background(p_env);
@@ -921,6 +921,11 @@ void RasterizerSceneGLES3::_draw_sky(RID p_env, const Projection &p_projection, 
 	if (!p_apply_environment_effects_in_post) {
 		spec_constants |= SkyShaderGLES3::APPLY_TONEMAPPING;
 	}
+	// JAIDOT MODIFICATION
+	if (p_linear_accumulation) {
+		spec_constants |= SkyShaderGLES3::LINEAR_ACCUMULATION;
+	}
+	// End JAIDOT MODIFICATION
 
 	// Camera
 	Projection camera;
@@ -2446,6 +2451,11 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 
 	bool apply_environment_effects_in_post = false;
 	bool is_reflection_probe = p_reflection_probe.is_valid();
+	// JAIDOT MODIFICATION
+	// When enabled, lights accumulate in linear space and the exposure/tonemapping/sRGB encoding is
+	// applied once in post-processing, matching the Forward+ renderer's behavior.
+	const bool linear_light_accumulation = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/linear_light_accumulation");
+	// End JAIDOT MODIFICATION
 
 	Ref<RenderSceneBuffersGLES3> rb = p_render_buffers;
 	ERR_FAIL_COND(rb.is_null());
@@ -2675,7 +2685,11 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 			} break;
 			case RSE::ENV_BG_CANVAS: {
 				draw_canvas = true;
-				apply_canvas_bg_exposure = !Math::is_equal_approx(tonemap_ubo.exposure, 1.0f);
+				// JAIDOT MODIFICATION
+				// In linear accumulation mode the canvas background is decoded to linear when copied into
+				// the internal buffer, and exposure is applied once in post-processing instead.
+				apply_canvas_bg_exposure = !linear_light_accumulation && !Math::is_equal_approx(tonemap_ubo.exposure, 1.0f);
+				// End JAIDOT MODIFICATION
 			} break;
 			case RSE::ENV_BG_KEEP: {
 				keep_color = true;
@@ -2777,6 +2791,9 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 		} else {
 			rb->set_apply_environment_effects_in_post(apply_environment_effects_in_post);
 			rb->set_apply_canvas_bg_exposure(apply_canvas_bg_exposure);
+			// JAIDOT MODIFICATION
+			rb->set_linear_light_accumulation(linear_light_accumulation);
+			// End JAIDOT MODIFICATION
 			fbo = rb->get_render_fbo(rb->emulate_multiview ? (int)eye : -1);
 		}
 
@@ -2863,6 +2880,14 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 		// b) We are rendering to a non-intermediate framebuffer with ENV_BG_CANVAS (shared between 2D and 3D).
 		if (!keep_color && (!draw_canvas || (rt && fbo != rt->fbo))) {
 			clear_color.a = render_data.transparent_bg ? 0.0f : 1.0f;
+			// JAIDOT MODIFICATION
+			if (linear_light_accumulation && !is_reflection_probe) {
+				// In linear light accumulation the post-process step applies exposure + tonemapping + sRGB encode once to the whole buffer.
+				// The clear color is written raw here, so convert it to linear to compensate (matches Forward+ which stores it linearized).
+				// Reflection probes keep legacy semantics: their capture buffer holds sRGB-encoded values and is not post-processed.
+				clear_color = clear_color.srgb_to_linear();
+			}
+			// End JAIDOT MODIFICATION
 			glClearBufferfv(GL_COLOR, 0, clear_color.as_float4_buffer());
 		}
 		if ((keep_color || draw_canvas) && rt && fbo != rt->fbo) {
@@ -2876,7 +2901,13 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 			glActiveTexture(GL_TEXTURE0);
 			glBindTexture(target, rt->color);
 
-			if (apply_canvas_bg_exposure) {
+			// JAIDOT MODIFICATION
+			if (linear_light_accumulation) {
+				// Decode the sRGB-encoded canvas background to linear light; exposure, tonemapping and the
+				// sRGB encoding are applied once in post-processing.
+				copy_effects->copy_screen_linear(render_data.luminance_multiplier);
+			} else if (apply_canvas_bg_exposure) {
+			// End JAIDOT MODIFICATION
 				copy_effects->copy_with_exposure(tonemap_ubo.exposure, render_data.luminance_multiplier);
 			} else {
 				copy_effects->copy_screen(render_data.luminance_multiplier);
@@ -2912,6 +2943,12 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 			if (!apply_environment_effects_in_post) {
 				spec_constant_base_flags |= SceneShaderGLES3::APPLY_TONEMAPPING;
 			}
+
+			// JAIDOT MODIFICATION
+			if (linear_light_accumulation && !is_reflection_probe) {
+				spec_constant_base_flags |= SceneShaderGLES3::LINEAR_ACCUMULATION;
+			}
+			// End JAIDOT MODIFICATION
 		}
 
 		if (draw_feed && camera_feed_id > -1) {
@@ -2936,6 +2973,17 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 			scene_state.enable_gl_blend(true);
 		}
 
+		// JAIDOT MODIFICATION
+		// Bind the backbuffer as screen_texture source for the opaque pass.
+		if (scene_state.used_screen_texture) {
+			rb->check_backbuffer(true, scene_state.used_depth_texture);
+			glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+			glActiveTexture(GL_TEXTURE0 + config->max_texture_image_units - 6);
+			glBindTexture(GL_TEXTURE_2D, rb->get_backbuffer());
+			glActiveTexture(GL_TEXTURE0);
+		}
+		// End JAIDOT MODIFICATION
+
 		// Render Opaque Objects.
 		RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, spec_constant_base_flags, use_wireframe);
 
@@ -2955,7 +3003,7 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 			Transform3D transform = render_data.cam_transform;
 			Projection projection = render_data.cam_projection;
 
-			_draw_sky(render_data.environment, projection, transform, sky_energy_multiplier, render_data.luminance_multiplier, p_camera_data->view_count > 1, flip_y, apply_environment_effects_in_post);
+			_draw_sky(render_data.environment, projection, transform, sky_energy_multiplier, render_data.luminance_multiplier, p_camera_data->view_count > 1, flip_y, apply_environment_effects_in_post, linear_light_accumulation /* JAIDOT MODIFICATION */);
 		}
 
 		if (scene_state.used_screen_texture || scene_state.used_depth_texture) {
@@ -3001,6 +3049,7 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 
 		_render_list_template<PASS_MODE_COLOR_TRANSPARENT>(&render_list_params_alpha, &render_data, 0, render_list[RENDER_LIST_ALPHA].elements.size(), true);
 
+
 		scene_state.enable_gl_stencil_test(false);
 
 		if (!flip_y) {
@@ -3030,6 +3079,10 @@ void RasterizerSceneGLES3::_render_post_processing(const RenderDataGLES3 *p_rend
 	GLES3::TextureStorage *texture_storage = GLES3::TextureStorage::get_singleton();
 	GLES3::Glow *glow = GLES3::Glow::get_singleton();
 	GLES3::PostEffects *post_effects = GLES3::PostEffects::get_singleton();
+
+	// JAIDOT MODIFICATION
+	const bool linear_light_accumulation = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/linear_light_accumulation");
+	// End JAIDOT MODIFICATION
 
 	Ref<RenderSceneBuffersGLES3> rb = p_render_data->render_buffers;
 	ERR_FAIL_COND(rb.is_null());
@@ -3152,7 +3205,7 @@ void RasterizerSceneGLES3::_render_post_processing(const RenderDataGLES3 *p_rend
 			post_effects->post_copy(fbo_rt, target_size, color,
 					depth_buffer, ssao_enabled, ssao_quality, ssao_strength, ssao_radius,
 					internal_size, p_render_data->luminance_multiplier, glow_buffers, glow_intensity,
-					srgb_white, 0, false, bcs_spec_constants, p_render_data->render_buffers->scaling_3d_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST);
+					srgb_white, 0, false, bcs_spec_constants, p_render_data->render_buffers->scaling_3d_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST, linear_light_accumulation /* JAIDOT MODIFICATION */);
 
 			// Copy depth buffer
 			glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_int);
@@ -3226,7 +3279,7 @@ void RasterizerSceneGLES3::_render_post_processing(const RenderDataGLES3 *p_rend
 				post_effects->post_copy(fbos[2], target_size, source_color,
 						read_depth, ssao_enabled, ssao_quality, ssao_strength, ssao_radius,
 						internal_size, p_render_data->luminance_multiplier, glow_buffers, glow_intensity,
-						srgb_white, v, true, bcs_spec_constants, p_render_data->render_buffers->scaling_3d_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST);
+						srgb_white, v, true, bcs_spec_constants, p_render_data->render_buffers->scaling_3d_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST, linear_light_accumulation /* JAIDOT MODIFICATION */);
 			}
 
 			// Copy depth
